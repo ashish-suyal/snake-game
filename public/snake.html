@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>Snake: 5 Levels</title>
+<style>
+  :root {
+    --bg: #0d1611;
+    --panel: #142219;
+    --board: #102018;
+    --grid: #16291f;
+    --text: #e6f1e8;
+    --muted: #8aa394;
+    --snake: #6fd65c;
+    --head: #b9f5a0;
+    --food: #ff5a5a;
+    --gold: #ffc94a;
+    --wall: #4b5d53;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Geist", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex; justify-content: center; align-items: flex-start;
+    padding: 16px; min-height: 100%;
+    -webkit-user-select: none; user-select: none;
+  }
+  .app { width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 12px; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+  h1 { font-size: 22px; letter-spacing: -0.02em; }
+  h1 span { color: var(--snake); }
+  .level-label { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .stats { display: flex; gap: 14px; font-family: "Geist Mono", monospace; text-align: right; }
+  .stat small { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-family: "Geist", sans-serif; }
+  .stat b { font-size: 18px; }
+  .progress { height: 6px; background: var(--panel); border-radius: 999px; overflow: hidden; }
+  .progress > div { height: 100%; width: 0; background: var(--snake); transition: width .2s; }
+  .board-wrap { position: relative; width: 100%; aspect-ratio: 1; border-radius: 12px; overflow: hidden; border: 2px solid var(--panel); touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 20px; text-align: center;
+    background: rgba(10, 18, 13, .88); backdrop-filter: blur(3px);
+  }
+  .overlay[hidden] { display: none; }
+  .overlay h2 { font-size: 26px; letter-spacing: -0.02em; }
+  .overlay p { color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 320px; }
+  .levels { display: grid; grid-template-columns: 1fr; gap: 8px; width: 100%; max-width: 320px; }
+  .lvl {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: var(--panel); border: 1px solid #1f3427; color: var(--text);
+    padding: 10px 12px; border-radius: 10px; cursor: pointer; font: inherit; text-align: left;
+  }
+  .lvl:hover:not(:disabled), .lvl:focus-visible { border-color: var(--snake); outline: none; }
+  .lvl:disabled { opacity: .4; cursor: not-allowed; }
+  .lvl .name { font-weight: 600; font-size: 14px; }
+  .lvl .meta { font-size: 12px; color: var(--muted); }
+  .dots { display: flex; gap: 3px; }
+  .dots i { width: 6px; height: 6px; border-radius: 50%; background: #2a4033; }
+  .dots i.on { background: var(--food); }
+  .btn {
+    background: var(--snake); color: #0b1a0f; font: inherit; font-weight: 700; font-size: 15px;
+    border: none; padding: 11px 22px; border-radius: 10px; cursor: pointer;
+  }
+  .btn:focus-visible { outline: 2px solid var(--head); outline-offset: 2px; }
+  .btn.secondary { background: var(--panel); color: var(--text); border: 1px solid #2a4033; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .hint { font-size: 12px; color: var(--muted); text-align: center; }
+  kbd { font-family: "Geist Mono", monospace; background: var(--panel); border: 1px solid #2a4033; border-radius: 4px; padding: 1px 5px; font-size: 11px; color: var(--text); }
+  .pad { display: none; grid-template-columns: repeat(3, 60px); grid-template-rows: repeat(2, 52px); gap: 8px; justify-content: center; }
+  .pad button { background: var(--panel); border: 1px solid #2a4033; color: var(--text); border-radius: 10px; font-size: 20px; cursor: pointer; }
+  .pad button:active { background: #1f3427; }
+  .pad .up { grid-column: 2; grid-row: 1; }
+  .pad .left { grid-column: 1; grid-row: 2; }
+  .pad .down { grid-column: 2; grid-row: 2; }
+  .pad .right { grid-column: 3; grid-row: 2; }
+  @media (pointer: coarse) { .pad { display: grid; } .keys-hint { display: none; } }
+</style>
+</head>
+<body>
+<main class="app">
+  <header>
+    <div>
+      <h1><span>Snake</span> Levels</h1>
+      <div class="level-label" id="levelLabel">Choose a level</div>
+    </div>
+    <div class="stats" aria-live="polite">
+      <div class="stat"><small>Score</small><b id="score">0</b></div>
+      <div class="stat"><small>Best</small><b id="best">0</b></div>
+    </div>
+  </header>
+
+  <div class="progress" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" id="progressBar"><div id="progress"></div></div>
+
+  <div class="board-wrap" id="boardWrap">
+    <canvas id="canvas" aria-label="Snake game board" role="img"></canvas>
+    <div class="overlay" id="overlay"></div>
+  </div>
+
+  <p class="hint keys-hint">Move with <kbd>Arrows</kbd> or <kbd>WASD</kbd> · Pause with <kbd>Space</kbd> · <kbd>Esc</kbd> for menu</p>
+  <p class="hint" style="display:none" id="touchHint">Swipe on the board or use the pad</p>
+
+  <div class="pad" aria-label="Direction controls">
+    <button class="up" data-dir="up" aria-label="Up">&#9650;</button>
+    <button class="left" data-dir="left" aria-label="Left">&#9664;</button>
+    <button class="down" data-dir="down" aria-label="Down">&#9660;</button>
+    <button class="right" data-dir="right" aria-label="Right">&#9654;</button>
+  </div>
+</main>
+
+<script>
+(() => {
+  const COLS = 20, ROWS = 20;
+
+  const rect = (x, y, w, h) => {
+    const cells = [];
+    for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) cells.push([x + i, y + j]);
+    return cells;
+  };
+
+  const LEVELS = [
+    { name: "Garden", desc: "Edges wrap around. Slow and friendly.", speed: 160, target: 5, wrap: true, bonus: false, walls: () => [] },
+    { name: "Meadow", desc: "The edges are walls now. Don't hit them.", speed: 130, target: 8, wrap: false, bonus: false, walls: () => [] },
+    { name: "Pillars", desc: "Stone pillars block your path. Golden bonuses appear.", speed: 110, target: 10, wrap: false, bonus: true,
+      walls: () => [...rect(4, 4, 2, 2), ...rect(14, 4, 2, 2), ...rect(4, 14, 2, 2), ...rect(14, 14, 2, 2), ...rect(9, 2, 2, 2), ...rect(9, 16, 2, 2)] },
+    { name: "Corridors", desc: "Long walls split the board into tight lanes.", speed: 90, target: 12, wrap: false, bonus: true,
+      walls: () => [...rect(0, 6, 13, 1), ...rect(7, 13, 13, 1), ...rect(16, 2, 1, 3), ...rect(3, 15, 1, 3)] },
+    { name: "Inferno", desc: "Blazing speed, cramped space. Survive to win.", speed: 70, target: 15, wrap: false, bonus: true,
+      walls: () => [...rect(9, 1, 1, 7), ...rect(9, 13, 1, 6), ...rect(13, 4, 5, 1), ...rect(2, 16, 5, 1),
+                    ...rect(2, 3, 1, 4), ...rect(17, 13, 1, 4), ...rect(14, 8, 2, 1), ...rect(4, 12, 2, 1)] },
+  ];
+
+  const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  const OPP = { up: "down", down: "up", left: "right", right: "left" };
+
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("canvas"), ctx = canvas.getContext("2d");
+  const overlay = $("overlay");
+  const store = (() => { try { return window.localStorage; } catch { return null; } })();
+
+  let best = Number(store?.getItem("snake-best") || 0);
+  let unlocked = Number(store?.getItem("snake-unlocked") || 1);
+  $("best").textContent = best;
+
+  let state = "menu";
+  let levelIdx = 0, level = LEVELS[0];
+  let snake, dir, queue, food, bonus, walls, wallSet, eaten, score, scoreAtLevelStart = 0, growth;
+  let acc = 0, last = 0, cell = 20, flash = 0;
+
+  const key = (x, y) => x + "," + y;
+
+  function resize() {
+    const size = $("boardWrap").clientWidth;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = size * dpr; canvas.height = size * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cell = size / COLS;
+    draw();
+  }
+
+  function freeCell() {
+    const occupied = new Set(snake.map(([x, y]) => key(x, y)));
+    if (food) occupied.add(key(food[0], food[1]));
+    if (bonus) occupied.add(key(bonus.x, bonus.y));
+    const free = [];
+    for (let x = 0; x < COLS; x++) for (let y = 0; y < ROWS; y++) {
+      const k = key(x, y);
+      if (!occupied.has(k) && !wallSet.has(k)) free.push([x, y]);
+    }
+    return free[Math.floor(Math.random() * free.length)];
+  }
+
+  function startLevel(idx, keepScore) {
+    levelIdx = idx; level = LEVELS[idx];
+    walls = level.walls(); wallSet = new Set(walls.map(([x, y]) => key(x, y)));
+    snake = [[5, 10], [4, 10], [3, 10]];
+    dir = "right"; queue = []; growth = 0; eaten = 0; bonus = null; food = null;
+    score = keepScore ? scoreAtLevelStart : 0;
+    scoreAtLevelStart = score;
+    food = freeCell();
+    acc = 0; last = performance.now();
+    state = "playing";
+    overlay.hidden = true;
+    updateHud();
+  }
+
+  function updateHud() {
+    $("score").textContent = score;
+    $("levelLabel").textContent = state === "menu" ? "Choose a level" : `Level ${levelIdx + 1}: ${level.name}`;
+    const pct = level && state !== "menu" ? Math.min(100, (eaten / level.target) * 100) : 0;
+    $("progress").style.width = pct + "%";
+    $("progressBar").setAttribute("aria-valuenow", Math.round(pct));
+    if (score > best) { best = score; store?.setItem("snake-best", best); }
+    $("best").textContent = best;
+  }
+
+  function setDir(d) {
+    if (state !== "playing") return;
+    const lastDir = queue.length ? queue[queue.length - 1] : dir;
+    if (d === lastDir || d === OPP[lastDir] || queue.length >= 3) return;
+    queue.push(d);
+  }
+
+  function tick() {
+    if (queue.length) dir = queue.shift();
+    const [dx, dy] = DIRS[dir];
+    let [hx, hy] = snake[0];
+    hx += dx; hy += dy;
+
+    if (level.wrap) { hx = (hx + COLS) % COLS; hy = (hy + ROWS) % ROWS; }
+    else if (hx < 0 || hy < 0 || hx >= COLS || hy >= ROWS) return die();
+    if (wallSet.has(key(hx, hy))) return die();
+
+    const tailWillMove = growth === 0;
+    const body = tailWillMove ? snake.slice(0, -1) : snake;
+    if (body.some(([x, y]) => x === hx && y === hy)) return die();
+
+    snake.unshift([hx, hy]);
+    if (growth > 0) growth--; else snake.pop();
+
+    if (hx === food[0] && hy === food[1]) {
+      eaten++; growth += 1; score += 10 * (levelIdx + 1); flash = 1;
+      if (eaten >= level.target) return completeLevel();
+      food = freeCell();
+      if (level.bonus && !bonus && eaten % 4 === 0) {
+        const [bx, by] = freeCell();
+        bonus = { x: bx, y: by, life: 45, max: 45 };
+      }
+    }
+    if (bonus) {
+      if (hx === bonus.x && hy === bonus.y) { score += 50 * (levelIdx + 1); growth += 2; bonus = null; flash = 1; }
+      else if (--bonus.life <= 0) bonus = null;
+    }
+    updateHud();
+  }
+
+  function die() {
+    state = "over"; updateHud(); draw();
+    showOverlay(`
+      <h2>Game Over</h2>
+      <p>You crashed on <b>${level.name}</b> after eating ${eaten} of ${level.target}.<br/>Score: <b>${score}</b></p>
+      <div class="row">
+        <button class="btn" data-act="retry">Retry level</button>
+        <button class="btn secondary" data-act="menu">Levels</button>
+      </div>`);
+  }
+
+  function completeLevel() {
+    updateHud();
+    const next = levelIdx + 1;
+    if (next >= LEVELS.length) {
+      state = "won"; draw();
+      showOverlay(`
+        <h2>You beat every level!</h2>
+        <p>The snake reigns supreme. Final score: <b>${score}</b></p>
+        <div class="row">
+          <button class="btn" data-act="restart">Play again</button>
+          <button class="btn secondary" data-act="menu">Levels</button>
+        </div>`);
+      return;
+    }
+    unlocked = Math.max(unlocked, next + 1);
+    store?.setItem("snake-unlocked", unlocked);
+    scoreAtLevelStart = score;
+    state = "cleared"; draw();
+    showOverlay(`
+      <h2>Level ${levelIdx + 1} cleared!</h2>
+      <p>Score: <b>${score}</b></p>
+      <p>Next up: <b>${LEVELS[next].name}</b> — ${LEVELS[next].desc}</p>
+      <div class="row">
+        <button class="btn" data-act="next">Next level</button>
+        <button class="btn secondary" data-act="menu">Levels</button>
+      </div>`);
+  }
+
+  function dots(n) {
+    return `<span class="dots" aria-label="Difficulty ${n} of 5">${[1,2,3,4,5].map(i => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span>`;
+  }
+
+  function showMenu() {
+    state = "menu"; level = LEVELS[0];
+    snake = [[5, 10], [4, 10], [3, 10]]; dir = "right"; queue = []; eaten = 0; score = 0;
+    walls = []; wallSet = new Set(); food = [14, 10]; bonus = null;
+    updateHud(); draw();
+    showOverlay(`
+      <h2>Select a Level</h2>
+      <p>Eat food to grow. Reach each level's target to unlock the next.</p>
+      <div class="levels">
+        ${LEVELS.map((l, i) => `
+          <button class="lvl" data-level="${i}" ${i + 1 > unlocked ? "disabled" : ""}>
+            <span><span class="name">${i + 1}. ${l.name}${i + 1 > unlocked ? " (locked)" : ""}</span><br/><span class="meta">${l.desc} Eat ${l.target}.</span></span>
+            ${dots(i + 1)}
+          </button>`).join("")}
+      </div>`);
+  }
+
+  function showPause() {
+    state = "paused";
+    showOverlay(`
+      <h2>Paused</h2>
+      <p>${level.name}: ${eaten} / ${level.target} eaten</p>
+      <div class="row">
+        <button class="btn" data-act="resume">Resume</button>
+        <button class="btn secondary" data-act="menu">Levels</button>
+      </div>`);
+  }
+
+  function showOverlay(html) {
+    overlay.innerHTML = html; overlay.hidden = false;
+    overlay.querySelector("button:not(:disabled)")?.focus();
+  }
+
+  overlay.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    if (b.dataset.level) return startLevel(Number(b.dataset.level), false);
+    switch (b.dataset.act) {
+      case "retry": return startLevel(levelIdx, true);
+      case "next": return startLevel(levelIdx + 1, true);
+      case "restart": return startLevel(0, false);
+      case "menu": return showMenu();
+      case "resume": state = "playing"; overlay.hidden = true; last = performance.now(); return;
+    }
+  });
+
+  const KEYMAP = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", w: "up", s: "down", a: "left", d: "right", W: "up", S: "down", A: "left", D: "right" };
+  document.addEventListener("keydown", (e) => {
+    if (KEYMAP[e.key]) { if (state === "playing") e.preventDefault(); setDir(KEYMAP[e.key]); return; }
+    if (e.key === " " || e.key === "p" || e.key === "P") {
+      if (state === "playing") { e.preventDefault(); showPause(); }
+      else if (state === "paused") { e.preventDefault(); state = "playing"; overlay.hidden = true; last = performance.now(); }
+    }
+    if (e.key === "Escape" && (state === "playing" || state === "paused")) showMenu();
+  });
+
+  document.querySelectorAll(".pad button").forEach(b =>
+    b.addEventListener("pointerdown", (e) => { e.preventDefault(); setDir(b.dataset.dir); }));
+
+  let touchStart = null;
+  $("boardWrap").addEventListener("touchstart", (e) => { const t = e.touches[0]; touchStart = [t.clientX, t.clientY]; }, { passive: true });
+  $("boardWrap").addEventListener("touchmove", (e) => {
+    if (!touchStart) return;
+    const t = e.touches[0], dx = t.clientX - touchStart[0], dy = t.clientY - touchStart[1];
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+    setDir(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"));
+    touchStart = [t.clientX, t.clientY];
+  }, { passive: true });
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); ctx.fill();
+  }
+
+  function draw() {
+    if (!snake) return;
+    const s = cell, size = s * COLS;
+    ctx.fillStyle = getVar("--board"); ctx.fillRect(0, 0, size, size);
+
+    ctx.fillStyle = getVar("--grid");
+    for (let x = 0; x < COLS; x++) for (let y = 0; y < ROWS; y++)
+      if ((x + y) % 2 === 0) ctx.fillRect(x * s, y * s, s, s);
+
+    if (!level.wrap && state !== "menu") {
+      ctx.strokeStyle = "rgba(255,90,90,.35)"; ctx.lineWidth = 2; ctx.strokeRect(1, 1, size - 2, size - 2);
+    }
+
+    ctx.fillStyle = getVar("--wall");
+    walls.forEach(([x, y]) => roundRect(x * s + 1, y * s + 1, s - 2, s - 2, s * 0.2));
+
+    if (food) {
+      const pulse = 1 + Math.sin(performance.now() / 180) * 0.06;
+      ctx.fillStyle = getVar("--food");
+      ctx.beginPath(); ctx.arc(food[0] * s + s / 2, food[1] * s + s / 2, s * 0.36 * pulse, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#6fd65c"; ctx.fillRect(food[0] * s + s / 2 - 1, food[1] * s + s * 0.08, 2, s * 0.18);
+    }
+
+    if (bonus) {
+      const frac = bonus.life / bonus.max;
+      const cx = bonus.x * s + s / 2, cy = bonus.y * s + s / 2;
+      ctx.fillStyle = getVar("--gold");
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 ? s * 0.2 : s * 0.45, a = -Math.PI / 2 + i * Math.PI / 5;
+        ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      }
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = getVar("--gold"); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx, cy, s * 0.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.stroke();
+    }
+
+    snake.forEach(([x, y], i) => {
+      const t = i / Math.max(1, snake.length - 1);
+      ctx.fillStyle = i === 0 ? getVar("--head") : `hsl(110, ${60 - t * 15}%, ${58 - t * 18}%)`;
+      const pad = i === 0 ? 1 : 2;
+      roundRect(x * s + pad, y * s + pad, s - pad * 2, s - pad * 2, s * 0.3);
+    });
+
+    const [hx, hy] = snake[0];
+    const [dx, dy] = DIRS[dir];
+    const cx = hx * s + s / 2, cy = hy * s + s / 2;
+    const px = -dy, py = dx;
+    ctx.fillStyle = "#0b1a0f";
+    [1, -1].forEach(side => {
+      ctx.beginPath();
+      ctx.arc(cx + dx * s * 0.15 + px * side * s * 0.2, cy + dy * s * 0.15 + py * side * s * 0.2, s * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    if (flash > 0) {
+      ctx.fillStyle = `rgba(185,245,160,${flash * 0.12})`; ctx.fillRect(0, 0, size, size);
+    }
+  }
+
+  const varCache = {};
+  function getVar(n) { return varCache[n] ??= getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+  function loop(now) {
+    const dt = now - last; last = now;
+    if (state === "playing") {
+      acc += dt;
+      const interval = Math.max(45, level.speed - eaten * 2);
+      while (acc >= interval && state === "playing") { acc -= interval; tick(); }
+    }
+    flash = Math.max(0, flash - dt / 250);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  document.addEventListener("pointerdown", () => window.focus());
+
+  if (matchMedia("(pointer: coarse)").matches) $("touchHint").style.display = "block";
+  window.addEventListener("resize", resize);
+  showMenu();
+  resize();
+  requestAnimationFrame((t) => { last = t; loop(t); });
+})();
+</script>
+</body>
+</html>
